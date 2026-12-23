@@ -133,7 +133,7 @@ impl TabLifecycle {
             && !self.is_private(&shown)
         {
             self.touch(&open.id, open.now.saturating_sub(1), transition);
-            self.touch(&shown, open.now, transition);
+            self.touch_selected(&shown, open.now, transition);
         }
     }
 
@@ -148,21 +148,25 @@ impl TabLifecycle {
         {
             self.touch(&current, now.saturating_sub(1), transition);
         }
-        if self.selected_id.as_deref() != id {
-            transition.changed = true;
-        }
+        transition.changed |= self.selected_id.as_deref() != id;
         self.selected_id = id.map(str::to_owned);
         if let Some(target) = id {
-            self.touch(target, now, transition);
+            self.touch_selected(target, now, transition);
         }
     }
 
+    fn touch_selected(&mut self, id: &str, mut now: i64, transition: &mut TabTransition) {
+        if !self.is_private(id)
+            && let Some(other) = most_recent(self.open.iter().filter(|tab| tab.id != id))
+        {
+            now = now.max(other.last_active_ms.saturating_add(1));
+        }
+        self.touch(id, now, transition);
+    }
+
     fn touch(&mut self, id: &str, now: i64, transition: &mut TabTransition) {
-        if let Some(tab) = self.open.iter_mut().find(|tab| tab.id == id) {
-            tab.last_active_ms = now;
-            record_touch(&mut transition.touched, id, now);
-            transition.changed = true;
-        } else if let Some(tab) = self.privates.iter_mut().find(|tab| tab.id == id) {
+        let mut tabs = self.open.iter_mut().chain(&mut self.privates);
+        if let Some(tab) = tabs.find(|tab| tab.id == id) {
             tab.last_active_ms = now;
             record_touch(&mut transition.touched, id, now);
             transition.changed = true;
@@ -219,7 +223,7 @@ impl TabLifecycle {
             });
             self.selected_id.clone_from(&neighbour);
             if let Some(neighbour) = neighbour {
-                self.touch(&neighbour, now, transition);
+                self.touch_selected(&neighbour, now, transition);
             }
         }
         transition.changed = true;
